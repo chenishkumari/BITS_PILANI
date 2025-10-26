@@ -1,8 +1,8 @@
 # KRYPTOS CLIMATE MONITOR
 
-**⚠️ DEMO MODE NOTICE: This application uses simulated datasets tailored to Delhi for demonstration purposes. All environmental data shown is generated for demo purposes and should not be used for actual environmental monitoring or decision-making.**
 
-A high-polish demo web application that simulates real-time air quality, water, and infrastructure risk monitoring for Delhi, India. Built with FastAPI backend and modern web frontend.
+
+A high-polished web application that simulates real-time air quality, water, and infrastructure risk monitoring for Delhi, India. Built with FastAPI backend and modern web frontend.
 
 ## 🚀 Features
 
