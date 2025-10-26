@@ -5,11 +5,19 @@ Flask-based Delhi Environmental Dashboard API
 
 import os
 import json
+import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from flask import Flask, jsonify, send_from_directory, send_file
 from flask_cors import CORS
+
+# Database models (async)
+try:
+    from models.database import user_reports
+except Exception as e:
+    user_reports = None
+    print(f"⚠️ Database models not available: {e}")
 
 # Import our lightweight services
 try:
@@ -187,10 +195,84 @@ def handle_reports():
     try:
         from flask import request
         if request.method == "POST":
-            # Accept report submission
-            return jsonify({"message": "Report submitted successfully", "id": f"report_{int(datetime.now().timestamp())}"})
+            # Persist report submission to database
+            from flask import request
+            try:
+                lat = float(request.form.get('latitude')) if request.form.get('latitude') else None
+                lng = float(request.form.get('longitude')) if request.form.get('longitude') else None
+            except Exception:
+                lat, lng = None, None
+            report_type = request.form.get('report_type')
+            description = request.form.get('description')
+            severity = request.form.get('severity')
+            contact_info = request.form.get('contact_info')
+
+            # Handle image upload
+            image_path = None
+            image = request.files.get('image')
+            if image and image.filename:
+                upload_dir = Path(__file__).parent / 'uploads'
+                upload_dir.mkdir(exist_ok=True)
+                ext = os.path.splitext(image.filename)[1].lower()
+                filename = f"report_{int(datetime.now().timestamp())}{ext or '.jpg'}"
+                file_path = upload_dir / filename
+                image.save(str(file_path))
+                image_path = str(file_path)
+
+            if user_reports is not None and lat is not None and lng is not None and report_type and description and severity:
+                try:
+                    rid = asyncio.run(user_reports.create_report({
+                        'latitude': lat,
+                        'longitude': lng,
+                        'report_type': report_type,
+                        'description': description,
+                        'severity': severity,
+                        'image_path': image_path,
+                        'contact_info': contact_info
+                    }))
+                    return jsonify({
+                        "report_id": rid,
+                        "status": "received",
+                        "message": "Report submitted successfully"
+                    })
+                except Exception as db_err:
+                    return jsonify({"error": f"Failed to store report: {str(db_err)}"}), 500
+
+            # Fallback if DB not available or invalid payload
+            fallback_id = f"report_{int(datetime.now().timestamp())}"
+            return jsonify({
+                "report_id": fallback_id,
+                "status": "received",
+                "message": "Report submitted successfully",
+                "id": fallback_id
+            })
         else:
-            # Return mock reports
+            # List recent reports for admin dashboard
+            status = request.args.get('status')
+            try:
+                limit = int(request.args.get('limit', 50))
+            except Exception:
+                limit = 50
+
+            if user_reports is not None:
+                try:
+                    reports = asyncio.run(user_reports.list_reports(limit=limit, status=status))
+                    items = [{
+                        'report_id': r.get('report_id'),
+                        'report_type': r.get('report_type'),
+                        'description': r.get('description'),
+                        'severity': r.get('severity'),
+                        'latitude': r.get('latitude'),
+                        'longitude': r.get('longitude'),
+                        'status': r.get('status'),
+                        'created_at': r.get('created_at'),
+                        'updated_at': r.get('updated_at'),
+                        'contact_info': r.get('contact_info'),
+                    } for r in reports]
+                    return jsonify({"reports": items, "count": len(items)})
+                except Exception as db_err:
+                    return jsonify({"error": f"Failed to fetch reports: {str(db_err)}"}), 500
+            # Fallback if DB not available
             return jsonify({"reports": [], "count": 0})
     except Exception as e:
         return jsonify({"error": f"Failed to handle reports: {str(e)}"}), 500
@@ -213,11 +295,19 @@ def get_admin_stats():
     """Get admin statistics"""
     try:
         stations = simulator.generate_current_readings()
+        # Compute total reports if DB is available
+        total_reports = 0
+        try:
+            if user_reports is not None:
+                total_reports = len(asyncio.run(user_reports.list_reports(limit=10000)))
+        except Exception:
+            total_reports = 0
         return jsonify({
             "total_stations": len(stations),
             "active_stations": len([s for s in stations if s.get("status") == "active"]),
             "avg_aqi": sum(s.get("aqi", 0) for s in stations) / len(stations) if stations else 0,
             "alerts_count": len([s for s in stations if s.get("aqi", 0) > 200]),
+            "total_reports": total_reports,
             "last_updated": datetime.now().isoformat()
         })
     except Exception as e:

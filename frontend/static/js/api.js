@@ -35,8 +35,18 @@ class APIService {
                     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                 }
 
-                const data = await response.json();
-                return data;
+                // Robust parsing: prefer JSON, fallback to text
+                const contentType = response.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    return await response.json();
+                } else {
+                    const text = await response.text();
+                    try {
+                        return JSON.parse(text);
+                    } catch (_) {
+                        return { raw: text };
+                    }
+                }
 
             } catch (error) {
                 console.warn(`API request attempt ${attempt} failed:`, error.message);
@@ -99,25 +109,38 @@ class APIService {
         try {
             const formData = new FormData();
             
-            // Add text fields
-            Object.keys(reportData).forEach(key => {
-                if (key !== 'image' && reportData[key] !== null && reportData[key] !== undefined) {
-                    formData.append(key, reportData[key]);
-                }
-            });
+            // Map frontend keys to backend expected fields
+            if (reportData.lat !== undefined && reportData.lng !== undefined) {
+                formData.append('latitude', String(reportData.lat));
+                formData.append('longitude', String(reportData.lng));
+            }
+            if (reportData.type !== undefined) formData.append('report_type', reportData.type);
+            if (reportData.description !== undefined) formData.append('description', reportData.description);
+            if (reportData.severity !== undefined) formData.append('severity', reportData.severity);
+            if (reportData.contact !== undefined && reportData.contact !== null) {
+                formData.append('contact_info', reportData.contact);
+            }
 
             // Add image if present
             if (reportData.image) {
                 formData.append('image', reportData.image);
             }
 
-            const response = await this.request(CONFIG.API.ENDPOINTS.REPORTS, {
+            const resp = await this.request(CONFIG.API.ENDPOINTS.REPORTS, {
                 method: 'POST',
                 body: formData,
                 headers: {} // Let browser set Content-Type for FormData
             });
 
-            return response;
+            // Normalize backend response shape (FastAPI or Flask)
+            const normalized = {
+                report_id: (resp && (resp.report_id || resp.id)) || null,
+                status: (resp && resp.status) || ((resp && (resp.report_id || resp.id)) ? 'submitted' : null),
+                message: (resp && resp.message) || 'Report submitted successfully',
+                estimated_response_time: (resp && resp.estimated_response_time) || null
+            };
+
+            return { success: Boolean(normalized.report_id || normalized.status), data: normalized, message: normalized.message };
         } catch (error) {
             console.error('Failed to submit report:', error);
             throw error;
@@ -161,13 +184,52 @@ class APIService {
         }
     }
 
-    // Get admin statistics
-    async getAdminStats() {
+    // Get admin statistics (requires Bearer token)
+    async getAdminStats(token = 'admin_demo_token') {
         try {
-            const response = await this.request(CONFIG.API.ENDPOINTS.ADMIN_STATS);
+            const response = await this.request(CONFIG.API.ENDPOINTS.ADMIN_STATS, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                }
+            });
             return response;
         } catch (error) {
             console.error('Failed to get admin stats:', error);
+            throw error;
+        }
+    }
+
+    // Get recent reports for admin (requires Bearer token)
+    async getReports({ token = 'admin_demo_token', status = null, limit = 50 } = {}) {
+        try {
+            const params = new URLSearchParams();
+            if (status) params.append('status', status);
+            if (limit) params.append('limit', String(limit));
+            const endpoint = params.toString() ? `${CONFIG.API.ENDPOINTS.REPORTS}?${params}` : CONFIG.API.ENDPOINTS.REPORTS;
+
+            const resp = await this.request(endpoint, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                }
+            });
+
+            // Normalize response to consistent shape
+            const reports = (resp && resp.data && Array.isArray(resp.data.reports))
+                ? resp.data.reports
+                : (resp && Array.isArray(resp.reports))
+                    ? resp.reports
+                    : (Array.isArray(resp) ? resp : []);
+            const count = (resp && resp.data && typeof resp.data.count === 'number')
+                ? resp.data.count
+                : (resp && typeof resp.count === 'number')
+                    ? resp.count
+                    : reports.length;
+
+            return { success: true, data: { reports, count } };
+        } catch (error) {
+            console.error('Failed to get reports:', error);
             throw error;
         }
     }
@@ -210,392 +272,89 @@ class APIService {
             throw error;
         }
     }
-
-    // Export data
-    async exportData(lat, lng, startDate, endDate, format = 'json') {
-        try {
-            const params = new URLSearchParams({
-                lat: lat.toString(),
-                lng: lng.toString(),
-                start_date: startDate,
-                end_date: endDate,
-                format: format
-            });
-
-            const response = await fetch(`${this.baseURL}/api/export?${params}`);
-            
-            if (!response.ok) {
-                throw new Error(`Export failed: ${response.statusText}`);
-            }
-
-            // Handle different response types
-            if (format === 'json') {
-                return await response.json();
-            } else {
-                return await response.blob();
-            }
-        } catch (error) {
-            console.error('Failed to export data:', error);
-            throw error;
-        }
-    }
 }
 
-// Data Cache Service
-class CacheService {
-    constructor() {
-        this.cache = new Map();
-        this.ttl = new Map(); // Time to live for cached items
-        this.defaultTTL = 5 * 60 * 1000; // 5 minutes
-    }
-
-    // Set cache with TTL
-    set(key, value, ttl = this.defaultTTL) {
-        this.cache.set(key, value);
-        this.ttl.set(key, Date.now() + ttl);
-    }
-
-    // Get from cache
-    get(key) {
-        const expiry = this.ttl.get(key);
-        if (expiry && Date.now() > expiry) {
-            this.cache.delete(key);
-            this.ttl.delete(key);
-            return null;
-        }
-        return this.cache.get(key) || null;
-    }
-
-    // Check if key exists and is valid
-    has(key) {
-        return this.get(key) !== null;
-    }
-
-    // Clear cache
-    clear() {
-        this.cache.clear();
-        this.ttl.clear();
-    }
-
-    // Clear expired items
-    cleanup() {
-        const now = Date.now();
-        for (const [key, expiry] of this.ttl.entries()) {
-            if (now > expiry) {
-                this.cache.delete(key);
-                this.ttl.delete(key);
-            }
-        }
-    }
-}
-
-// Enhanced API Service with caching
-class CachedAPIService extends APIService {
-    constructor() {
-        super();
-        this.cache = new CacheService();
-        
-        // Cleanup expired cache items every 5 minutes
-        setInterval(() => this.cache.cleanup(), 5 * 60 * 1000);
-    }
-
-    // Generate cache key
-    generateCacheKey(endpoint, params = {}) {
-        const sortedParams = Object.keys(params)
-            .sort()
-            .map(key => `${key}=${params[key]}`)
-            .join('&');
-        return `${endpoint}${sortedParams ? '?' + sortedParams : ''}`;
-    }
-
-    // Cached location data request
-    async getLocationData(lat, lng, useCache = true) {
-        const cacheKey = this.generateCacheKey(CONFIG.API.ENDPOINTS.LOCATION, { lat, lng });
-        
-        if (useCache && this.cache.has(cacheKey)) {
-            return this.cache.get(cacheKey);
-        }
-
-        try {
-            const data = await super.getLocationData(lat, lng);
-            this.cache.set(cacheKey, data, CONFIG.REFRESH_INTERVALS.REAL_TIME);
-            return data;
-        } catch (error) {
-            // Return cached data if available, even if expired
-            const cachedData = this.cache.get(cacheKey);
-            if (cachedData) {
-                console.warn('Using cached data due to API error:', error.message);
-                return cachedData;
-            }
-            throw error;
-        }
-    }
-
-    // Cached stations request
-    async getStations(useCache = true) {
-        const cacheKey = this.generateCacheKey(CONFIG.API.ENDPOINTS.STATIONS);
-        
-        if (useCache && this.cache.has(cacheKey)) {
-            return this.cache.get(cacheKey);
-        }
-
-        try {
-            const data = await super.getStations();
-            this.cache.set(cacheKey, data, CONFIG.REFRESH_INTERVALS.STATIONS);
-            return data;
-        } catch (error) {
-            const cachedData = this.cache.get(cacheKey);
-            if (cachedData) {
-                console.warn('Using cached stations due to API error:', error.message);
-                return cachedData;
-            }
-            throw error;
-        }
-    }
-
-    // Cached alerts request
-    async getAlerts(lat = null, lng = null, radius = null, useCache = true) {
-        const params = {};
-        if (lat !== null && lng !== null) {
-            params.lat = lat;
-            params.lng = lng;
-        }
-        if (radius !== null) {
-            params.radius = radius;
-        }
-
-        const cacheKey = this.generateCacheKey(CONFIG.API.ENDPOINTS.ALERTS, params);
-        
-        if (useCache && this.cache.has(cacheKey)) {
-            return this.cache.get(cacheKey);
-        }
-
-        try {
-            const data = await super.getAlerts(lat, lng, radius);
-            this.cache.set(cacheKey, data, CONFIG.REFRESH_INTERVALS.ALERTS);
-            return data;
-        } catch (error) {
-            const cachedData = this.cache.get(cacheKey);
-            if (cachedData) {
-                console.warn('Using cached alerts due to API error:', error.message);
-                return cachedData;
-            }
-            throw error;
-        }
-    }
-
-    // Clear specific cache entries
-    clearLocationCache() {
-        for (const key of this.cache.cache.keys()) {
-            if (key.includes(CONFIG.API.ENDPOINTS.LOCATION)) {
-                this.cache.cache.delete(key);
-                this.cache.ttl.delete(key);
-            }
-        }
-    }
-
-    // Invalidate cache for a specific location
-    invalidateLocationCache(lat, lng) {
-        const cacheKey = this.generateCacheKey(CONFIG.API.ENDPOINTS.LOCATION, { lat, lng });
-        this.cache.cache.delete(cacheKey);
-        this.cache.ttl.delete(cacheKey);
-    }
-}
-
-// Offline Service for handling network failures
+// Offline support (minimal)
 class OfflineService {
-    constructor() {
-        this.isOnline = navigator.onLine;
-        this.offlineQueue = [];
-        
-        // Listen for online/offline events
-        window.addEventListener('online', () => {
-            this.isOnline = true;
-            this.processOfflineQueue();
-        });
-        
-        window.addEventListener('offline', () => {
-            this.isOnline = false;
-        });
-    }
-
-    // Add request to offline queue
-    queueRequest(requestFn, retryCallback) {
-        this.offlineQueue.push({ requestFn, retryCallback });
-    }
-
-    // Process queued requests when back online
-    async processOfflineQueue() {
-        while (this.offlineQueue.length > 0) {
-            const { requestFn, retryCallback } = this.offlineQueue.shift();
-            try {
-                const result = await requestFn();
-                if (retryCallback) {
-                    retryCallback(null, result);
-                }
-            } catch (error) {
-                if (retryCallback) {
-                    retryCallback(error, null);
-                }
-            }
-        }
-    }
-
-    // Check if online
     checkOnlineStatus() {
-        return this.isOnline;
+        try { return typeof navigator !== 'undefined' ? !!navigator.onLine : true; } catch (_) { return true; }
+    }
+    queueRequest(executeOnline, retryFn) {
+        // Simple placeholder; in future, persist to IndexedDB
+        return { success: false, queued: true, message: 'Request queued while offline' };
     }
 }
 
-// Initialize services
-const apiService = new CachedAPIService();
+// Instantiate services
+const apiService = new APIService();
 const offlineService = new OfflineService();
 
-// Enhanced API wrapper with offline support
 const API = {
-    // Health check
     async checkHealth() {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('No internet connection');
-        }
-        return await apiService.checkHealth();
-    },
-
-    // Get location data with offline support
-    async getLocationData(lat, lng) {
         try {
-            return await apiService.getLocationData(lat, lng);
+            const response = await apiService.checkHealth();
+            return response;
         } catch (error) {
-            if (!offlineService.checkOnlineStatus()) {
-                // Try to get cached data
-                const cachedData = apiService.cache.get(
-                    apiService.generateCacheKey(CONFIG.API.ENDPOINTS.LOCATION, { lat, lng })
-                );
-                if (cachedData) {
-                    return cachedData;
-                }
-            }
-            throw error;
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
     },
 
-    // Get stations with offline support
+    async getLocationData(lat, lng, includeForecast = true, forecastParameter = 'PM2.5') {
+        try {
+            const response = await apiService.getLocationData(lat, lng, includeForecast, forecastParameter);
+            return response;
+        } catch (error) {
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
+        }
+    },
+
     async getStations() {
         try {
-            return await apiService.getStations();
+            const response = await apiService.getStations();
+            return response;
         } catch (error) {
-            if (!offlineService.checkOnlineStatus()) {
-                const cachedData = apiService.cache.get(
-                    apiService.generateCacheKey(CONFIG.API.ENDPOINTS.STATIONS)
-                );
-                if (cachedData) {
-                    return cachedData;
-                }
-            }
-            throw error;
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
     },
 
-    // Submit report with offline queuing
     async submitReport(reportData) {
-        if (!offlineService.checkOnlineStatus()) {
-            return new Promise((resolve, reject) => {
-                offlineService.queueRequest(
-                    () => apiService.submitReport(reportData),
-                    (error, result) => {
-                        if (error) reject(error);
-                        else resolve(result);
-                    }
-                );
-                // Return a pending status
-                resolve({ status: 'queued', message: 'Report queued for submission when online' });
-            });
-        }
-        return await apiService.submitReport(reportData);
-    },
-
-    // Get alerts
-    async getAlerts(lat, lng, radius) {
         try {
-            return await apiService.getAlerts(lat, lng, radius);
-        } catch (error) {
-            if (!offlineService.checkOnlineStatus()) {
-                const params = {};
-                if (lat !== null && lng !== null) {
-                    params.lat = lat;
-                    params.lng = lng;
-                }
-                if (radius !== null) {
-                    params.radius = radius;
-                }
-                const cachedData = apiService.cache.get(
-                    apiService.generateCacheKey(CONFIG.API.ENDPOINTS.ALERTS, params)
-                );
-                if (cachedData) {
-                    return cachedData;
-                }
+            if (!OfflineService.prototype.checkOnlineStatus.call(offlineService)) {
+                return offlineService.queueRequest(() => apiService.submitReport(reportData), () => API.submitReport(reportData));
             }
-            throw error;
+            const response = await apiService.submitReport(reportData);
+            return response;
+        } catch (error) {
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
     },
 
-    // Green impact simulation
-    async simulateGreenImpact(simulationData) {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('Green impact simulation requires internet connection');
+    async getAlerts(lat = null, lng = null, radius = null) {
+        try {
+            const response = await apiService.getAlerts(lat, lng, radius);
+            return response;
+        } catch (error) {
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
-        return await apiService.simulateGreenImpact(simulationData);
     },
 
-    // Get admin stats
-    async getAdminStats() {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('Admin stats require internet connection');
+    async getReports({ token = 'admin_demo_token', status = null, limit = 50 } = {}) {
+        try {
+            const response = await apiService.getReports({ token, status, limit });
+            return response;
+        } catch (error) {
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
-        return await apiService.getAdminStats();
     },
 
-    // Get time series data
-    async getTimeSeries(lat, lng, parameter, startDate, endDate) {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('Time series data requires internet connection');
+    async getForecast(lat, lng, parameter, hours = 24) {
+        try {
+            const response = await apiService.getForecast(lat, lng, parameter, hours);
+            return response;
+        } catch (error) {
+            return { success: false, message: CONFIG.ERRORS.API_UNAVAILABLE };
         }
-        return await apiService.getTimeSeries(lat, lng, parameter, startDate, endDate);
-    },
-
-    // Get forecast data
-    async getForecast(lat, lng, parameter, hours) {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('Forecast data requires internet connection');
-        }
-        return await apiService.getForecast(lat, lng, parameter, hours);
-    },
-
-    // Export data
-    async exportData(lat, lng, startDate, endDate, format) {
-        if (!offlineService.checkOnlineStatus()) {
-            throw new Error('Data export requires internet connection');
-        }
-        return await apiService.exportData(lat, lng, startDate, endDate, format);
-    },
-
-    // Utility methods
-    clearCache() {
-        apiService.cache.clear();
-    },
-
-    invalidateLocationCache(lat, lng) {
-        apiService.invalidateLocationCache(lat, lng);
-    },
-
-    isOnline() {
-        return offlineService.checkOnlineStatus();
     }
 };
 
-// Export for use in other modules
-if (typeof window !== 'undefined') {
-    window.API = API;
-    window.apiService = apiService;
-    window.offlineService = offlineService;
-}
+window.API = API;

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
+import math
 
 class DatabaseManager:
     """Manages SQLite database connections and operations"""
@@ -40,6 +41,7 @@ class DatabaseManager:
             return
         
         async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
             # Enable foreign keys
             await db.execute("PRAGMA foreign_keys = ON")
             
@@ -223,6 +225,7 @@ class UserReportModel:
     async def get_report(self, report_id: str) -> Optional[Dict[str, Any]]:
         """Get report by ID"""
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             async with db.execute("""
                 SELECT * FROM user_reports WHERE report_id = ?
             """, (report_id,)) as cursor:
@@ -238,6 +241,7 @@ class UserReportModel:
         lon_delta = radius_km / (111.0 * abs(math.cos(math.radians(lat))))
         
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             async with db.execute("""
                 SELECT * FROM user_reports 
                 WHERE latitude BETWEEN ? AND ? 
@@ -253,6 +257,7 @@ class UserReportModel:
     async def update_report_status(self, report_id: str, status: str, admin_notes: str = None) -> bool:
         """Update report status"""
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             await db.execute("""
                 UPDATE user_reports 
                 SET status = ?, admin_notes = ?, updated_at = CURRENT_TIMESTAMP
@@ -260,6 +265,21 @@ class UserReportModel:
             """, (status, admin_notes, report_id))
             await db.commit()
             return db.total_changes > 0
+    
+    async def list_reports(self, limit: int = 200, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        """List recent reports with optional status filter"""
+        query = "SELECT * FROM user_reports"
+        params: List[Any] = []
+        if status:
+            query += " WHERE status = ?"
+            params.append(status)
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(query, params) as cursor:
+                rows = await cursor.fetchall()
+                return [dict(row) for row in rows]
 
 class AlertModel:
     """Model for environmental alerts"""
@@ -326,7 +346,6 @@ class AlertModel:
                 alerts = []
                 for row in rows:
                     alert = dict(row)
-                    # Parse JSON recommendations
                     if alert['recommendations']:
                         alert['recommendations'] = json.loads(alert['recommendations'])
                     alerts.append(alert)
@@ -335,6 +354,7 @@ class AlertModel:
     async def expire_alert(self, alert_id: str) -> bool:
         """Mark alert as expired"""
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             await db.execute("""
                 UPDATE alerts 
                 SET status = 'expired', expires_at = CURRENT_TIMESTAMP
@@ -368,6 +388,7 @@ class HistoricalDataModel:
                             start_date: datetime, end_date: datetime) -> List[Dict[str, Any]]:
         """Get time series data for a parameter"""
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             async with db.execute("""
                 SELECT * FROM historical_data 
                 WHERE station_id = ? AND parameter = ? 
@@ -380,6 +401,7 @@ class HistoricalDataModel:
     async def get_latest_measurements(self, station_id: str) -> List[Dict[str, Any]]:
         """Get latest measurements for all parameters at a station"""
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             async with db.execute("""
                 SELECT DISTINCT parameter, value, unit, data_source, timestamp
                 FROM historical_data h1
@@ -406,6 +428,7 @@ class SystemLogModel:
         details_json = json.dumps(details) if details else None
         
         async with await self.db.get_connection() as db:
+            db.row_factory = aiosqlite.Row
             await db.execute("""
                 INSERT INTO system_logs (level, message, component, details)
                 VALUES (?, ?, ?, ?)

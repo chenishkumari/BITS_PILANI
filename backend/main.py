@@ -367,6 +367,49 @@ async def submit_report(
         logger.error(f"Report submission error: {str(e)}")
         raise HTTPException(status_code=500, detail="Failed to submit report")
 
+# List recent reports for admin
+@app.get("/api/reports")
+async def list_reports(
+    status: Optional[str] = None,
+    limit: int = 200,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    """List recent user reports for admin dashboard"""
+    try:
+        # Simple token check (in production, use proper JWT validation)
+        if not credentials or credentials.credentials != "admin_demo_token":
+            raise HTTPException(status_code=401, detail="Invalid authentication")
+        
+        reports = await user_reports.list_reports(limit=limit, status=status)
+        # Shape data for frontend admin table
+        items = []
+        for r in reports:
+            items.append({
+                'report_id': r.get('report_id'),
+                'report_type': r.get('report_type'),
+                'description': r.get('description'),
+                'severity': r.get('severity'),
+                'latitude': r.get('latitude'),
+                'longitude': r.get('longitude'),
+                'status': r.get('status'),
+                'created_at': r.get('created_at'),
+                'updated_at': r.get('updated_at'),
+                'contact_info': r.get('contact_info'),
+            })
+        
+        await system_logs.log("INFO", f"Admin fetched {len(items)} reports", "reports")
+        return {
+            'success': True,
+            'data': {
+                'reports': items,
+                'count': len(items)
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"List reports error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to list reports")
 # Get active alerts
 @app.get("/api/alerts", response_model=List[AlertData])
 async def get_active_alerts(

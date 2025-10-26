@@ -87,6 +87,17 @@ class UIService {
 
         // Form submissions
         this.setupFormHandlers();
+
+        // Admin tabs click handling (match index.html markup)
+        const adminTabs = document.querySelectorAll('#admin-modal .admin-tabs .tab-btn');
+        if (adminTabs && adminTabs.length) {
+            adminTabs.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const tab = btn.dataset.tab;
+                    this.showAdminTab(tab);
+                });
+            });
+        }
     }
 
     // Setup form handlers
@@ -97,7 +108,7 @@ class UIService {
             reportForm.addEventListener('submit', (e) => this.handleReportSubmission(e));
         }
 
-        // Admin login form
+        // Admin login form (not present in current markup)
         const adminForm = document.getElementById('admin-form');
         if (adminForm) {
             adminForm.addEventListener('submit', (e) => this.handleAdminLogin(e));
@@ -170,8 +181,8 @@ class UIService {
     showAdminModal() {
         this.showModal('admin-modal');
         
-        // Reset to login tab
-        this.showAdminTab('login');
+        // Default to overview tab (matches index.html)
+        this.showAdminTab('overview');
     }
 
     // Show green impact modal
@@ -313,25 +324,27 @@ class UIService {
 
     // Show admin tab
     showAdminTab(tabName) {
-        // Update tab buttons
-        const tabs = document.querySelectorAll('.admin-tab');
-        tabs.forEach(tab => {
-            tab.classList.toggle('active', tab.dataset.tab === tabName);
+        // Update tab buttons to match index.html markup
+        const tabButtons = document.querySelectorAll('#admin-modal .admin-tabs .tab-btn');
+        tabButtons.forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tab === tabName);
         });
 
-        // Update tab content
-        const contents = document.querySelectorAll('.admin-tab-content');
-        contents.forEach(content => {
-            content.classList.toggle('active', content.id === `admin-${tabName}`);
+        // Update tab panes
+        const panes = document.querySelectorAll('#admin-modal .tab-pane');
+        panes.forEach(pane => {
+            pane.classList.toggle('active', pane.id === `${tabName}-tab`);
         });
 
         // Load tab-specific data
-        if (tabName === 'dashboard') {
+        if (tabName === 'overview') {
             this.loadAdminDashboard();
         } else if (tabName === 'reports') {
             this.loadAdminReports();
         } else if (tabName === 'alerts') {
             this.loadAdminAlerts();
+        } else if (tabName === 'analytics') {
+            this.loadAdminAnalytics && this.loadAdminAnalytics();
         }
     }
 
@@ -596,15 +609,18 @@ class UIService {
         try {
             this.showToast('Submitting report...', 'info');
             const response = await API.submitReport(reportData);
-            if (response && response.success) {
-                this.showToast('Report submitted successfully!', 'success');
+            const isOk = !!(response && (response.success || response.queued || (response.data && response.data.report_id)));
+            if (isOk) {
+                const msg = response.message || 'Report submitted successfully!';
+                const eta = response.data && response.data.estimated_response_time;
+                this.showToast(eta ? `${msg} ETA: ${eta}` : msg, 'success');
                 this.closeModal();
                 const form = document.getElementById('report-form');
                 if (form) form.reset();
                 const preview = document.getElementById('image-preview');
                 if (preview) preview.innerHTML = '';
             } else {
-                throw new Error(response?.message || 'Failed to submit report');
+                throw new Error((response && response.message) || 'Failed to submit report');
             }
         } catch (error) {
             console.error('Report submission failed:', error);
@@ -612,7 +628,7 @@ class UIService {
         }
     }
 
-    // Handle admin login
+    // Handle admin login (if login UI exists)
     async handleAdminLogin(e) {
         e.preventDefault();
         
@@ -626,8 +642,8 @@ class UIService {
             
             if (response.success) {
                 this.showToast('Login successful!', 'success');
-                this.showAdminTab('dashboard');
-                this.loadAdminDashboard(response.data);
+                this.showAdminTab('overview');
+                this.loadAdminDashboard(response);
             } else {
                 throw new Error('Invalid password');
             }
@@ -997,66 +1013,111 @@ class UIService {
 
     // Load admin dashboard
     async loadAdminDashboard(data = null) {
-        const container = document.getElementById('admin-dashboard');
+        const container = document.getElementById('admin-stats');
         if (!container) return;
 
         try {
             if (!data) {
                 container.innerHTML = '<div class="loading">Loading dashboard...</div>';
-                // In a real implementation, you'd fetch this data
-                data = await this.generateMockAdminData();
+                const resp = await API.getAdminStats('admin_demo_token');
+                data = resp || {};
             }
+
+            const stats = {
+                total_reports: (data && (data.total_reports ?? data.count)) ?? 0,
+                active_alerts: (data && (data.active_alerts ?? data.alerts_count)) ?? 0,
+                monitoring_stations: (data && (data.monitoring_stations ?? data.total_stations)) ?? 0,
+                data_quality_score: (data && (data.data_quality_score ?? data.avg_aqi)) ?? 0
+            };
             
             container.innerHTML = `
-                <div class="admin-stats-grid">
+                <div class="stats-grid">
                     <div class="stat-card">
                         <i class="fas fa-exclamation-triangle"></i>
                         <div class="stat-info">
-                            <div class="stat-value">${data.total_reports || 0}</div>
+                            <div class="stat-value">${stats.total_reports}</div>
                             <div class="stat-label">Total Reports</div>
                         </div>
                     </div>
                     <div class="stat-card">
                         <i class="fas fa-bell"></i>
                         <div class="stat-info">
-                            <div class="stat-value">${data.active_alerts || 0}</div>
+                            <div class="stat-value">${stats.active_alerts}</div>
                             <div class="stat-label">Active Alerts</div>
                         </div>
                     </div>
                     <div class="stat-card">
                         <i class="fas fa-map-marker-alt"></i>
                         <div class="stat-info">
-                            <div class="stat-value">${data.monitoring_stations || 0}</div>
+                            <div class="stat-value">${stats.monitoring_stations}</div>
                             <div class="stat-label">Monitoring Stations</div>
                         </div>
                     </div>
                     <div class="stat-card">
-                        <i class="fas fa-chart-line"></i>
+                        <i class="fas fa-heart-pulse"></i>
                         <div class="stat-info">
-                            <div class="stat-value">${data.avg_aqi || 0}</div>
-                            <div class="stat-label">Average AQI</div>
+                            <div class="stat-value">${stats.data_quality_score}</div>
+                            <div class="stat-label">Data Quality / AQI</div>
                         </div>
                     </div>
                 </div>
-                
-                <div class="admin-charts">
-                    <div class="chart-container">
-                        <h5>AQI Trend (Last 7 Days)</h5>
-                        <div id="admin-aqi-chart" style="height: 300px;"></div>
-                    </div>
-                    <div class="chart-container">
-                        <h5>Report Categories</h5>
-                        <div id="admin-reports-chart" style="height: 300px;"></div>
-                    </div>
-                </div>
             `;
-            
-            // Create charts
-            this.createAdminCharts(data);
-            
         } catch (error) {
             console.error('Failed to load admin dashboard:', error);
             container.innerHTML = '<div class="error">Failed to load dashboard data</div>';
+        }
+    }
+
+    // Load admin reports
+    async loadAdminReports() {
+        const container = document.getElementById('admin-reports');
+        if (!container) return;
+
+        try {
+            container.innerHTML = '<div class="loading">Loading reports...</div>';
+            const resp = await API.getReports({ token: 'admin_demo_token', limit: 100 });
+            const reports = (resp && resp.data && Array.isArray(resp.data.reports)) ? resp.data.reports : [];
+
+            if (!reports.length) {
+                container.innerHTML = '<div class="empty">No reports found</div>';
+                return;
+            }
+
+            const rows = reports.map(r => {
+                const created = r.created_at ? new Date(r.created_at).toLocaleString() : '-';
+                const location = (r.latitude != null && r.longitude != null) ? `${Number(r.latitude).toFixed(4)}, ${Number(r.longitude).toFixed(4)}` : '-';
+                return `
+                    <tr>
+                        <td>${r.report_id || '-'}</td>
+                        <td>${r.report_type || '-'}</td>
+                        <td>${r.severity || '-'}</td>
+                        <td>${location}</td>
+                        <td>${r.status || '-'}</td>
+                        <td>${created}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            container.innerHTML = `
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Type</th>
+                            <th>Severity</th>
+                            <th>Location</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows}
+                    </tbody>
+                </table>
+            `;
+        } catch (error) {
+            console.error('Failed to load admin reports:', error);
+            container.innerHTML = '<div class="error">Failed to load reports</div>';
         }
     }
 
