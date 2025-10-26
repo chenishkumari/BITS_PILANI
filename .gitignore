@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Node
+node_modules/
+mobile-dashboard/node_modules/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.env
+.env.local
+
+# Database & uploads
+backend/db/*.db
+backend/uploads/
+
+# Build/lock files (keep package-lock.json, ignore other temporary)
+*.log
+
+# Cache
+frontend/static/js/*.map
+
+# Archives
+*.zip
