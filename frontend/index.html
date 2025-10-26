@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KRYPTOS Climate Monitor - Delhi Environmental Dashboard</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Plotly.js -->
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/css/main.css">
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loading-screen">
+        <div class="loading-content">
+            <div class="loading-logo">
+                <i class="fas fa-leaf"></i>
+                <h2>KRYPTOS</h2>
+            </div>
+            <div class="loading-spinner"></div>
+            <p data-i18n="loading_message">Loading environmental data...</p>
+        </div>
+    </div>
+
+    <!-- Main Application -->
+    <div id="app" class="app-container" style="display: none;">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="header-content">
+                <div class="logo-section">
+                    <i class="fas fa-leaf logo-icon"></i>
+                    <h1 class="app-title" data-i18n="app_title">KRYPTOS Climate Monitor</h1>
+                    <span class="location-badge" data-i18n="location_badge">Delhi, India</span>
+                </div>
+                
+                <div class="header-controls">
+                    <div class="language-selector">
+                        <select id="language-select">
+                            <option value="en">English</option>
+                            <option value="hi">हिंदी</option>
+                            <option value="te">తెలుగు</option>
+                        </select>
+                    </div>
+                    
+                    <button id="report-issue-btn" class="btn btn-primary">
+                        <i class="fas fa-camera"></i>
+                        <span data-i18n="report_issue_button">Report Issue</span>
+                    </button>
+                    
+                    <button id="admin-btn" class="btn btn-secondary">
+                        <i class="fas fa-cog"></i>
+                        <span data-i18n="admin_button">Admin</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Sidebar -->
+            <aside class="sidebar">
+                <div class="sidebar-content">
+                    <!-- Current Location Info -->
+                    <div class="location-info card">
+                        <h3><i class="fas fa-map-marker-alt"></i> <span data-i18n="current_location">Current Location</span></h3>
+                        <div id="current-location">
+                            <p class="coordinates">28.6139° N, 77.2090° E</p>
+                            <p class="address">New Delhi, India</p>
+                            <button id="use-my-location" class="btn btn-sm">
+                                <i class="fas fa-crosshairs"></i>
+                                <span data-i18n="use_my_location">Use My Location</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Air Quality Summary -->
+                    <div class="air-quality-summary card">
+                        <h3><i class="fas fa-wind"></i> <span data-i18n="air_quality">Air Quality</span></h3>
+                        <div class="aqi-display">
+                            <div class="aqi-value" id="aqi-value">--</div>
+                            <div class="aqi-category" id="aqi-category">Loading...</div>
+                        </div>
+                        <div class="pollutants-grid" id="pollutants-grid">
+                            <!-- Pollutant data will be populated here -->
+                        </div>
+                    </div>
+
+                    <!-- Weather Summary -->
+                    <div class="weather-summary card">
+                        <h3><i class="fas fa-cloud-sun"></i> <span data-i18n="weather">Weather</span></h3>
+                        <div class="weather-display" id="weather-display">
+                            <div class="temperature">--°C</div>
+                            <div class="weather-details">
+                                <p><i class="fas fa-tint"></i> <span data-i18n="humidity_label">Humidity</span>: <span id="humidity-value">--%</span></p>
+                                <p><i class="fas fa-eye"></i> <span data-i18n="visibility_label">Visibility</span>: <span id="visibility-value">-- km</span></p>
+                                <p><i class="fas fa-wind"></i> <span data-i18n="wind_label">Wind</span>: <span id="wind-value">-- m/s</span></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Quick Actions -->
+                    <div class="quick-actions card">
+                        <h3><i class="fas fa-bolt"></i> <span data-i18n="quick_actions">Quick Actions</span></h3>
+                        <div class="action-buttons">
+                            <button id="forecast-btn" class="action-btn">
+                                <i class="fas fa-chart-line"></i>
+                                <span data-i18n="view_forecast">View Forecast</span>
+                            </button>
+                            <button id="charts-btn" class="action-btn">
+                                <i class="fas fa-chart-pie"></i>
+                                <span data-i18n="view_charts">View Charts</span>
+                            </button>
+                            <button id="green-impact-btn" class="action-btn">
+                                <i class="fas fa-seedling"></i>
+                                <span data-i18n="green_impact">Green Impact</span>
+                            </button>
+                            <button id="health-advice-btn" class="action-btn">
+                                <i class="fas fa-heartbeat"></i>
+                                <span data-i18n="health_advice">Health Advice</span>
+                            </button>
+                            <button id="export-data-btn" class="action-btn">
+                                <i class="fas fa-file-export"></i>
+                                <span data-i18n="export_data">Export Data</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Active Alerts -->
+                    <div class="alerts-section card" id="alerts-section" style="display: none;">
+                        <h3><i class="fas fa-exclamation-triangle"></i> <span data-i18n="active_alerts">Active Alerts</span></h3>
+                        <div id="alerts-list">
+                            <!-- Alerts will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Map Container -->
+            <div class="map-container">
+                <div id="map" class="map"></div>
+                
+                <!-- Map Controls -->
+                <div class="map-controls">
+                    <div class="control-group">
+                        <button id="toggle-stations" class="map-control-btn active" title="Toggle Monitoring Stations">
+                            <i class="fas fa-broadcast-tower"></i>
+                        </button>
+                        <button id="toggle-heatmap" class="map-control-btn" title="Toggle Heatmap">
+                            <i class="fas fa-fire"></i>
+                        </button>
+                        <button id="toggle-wind" class="map-control-btn" title="Toggle Wind Layer">
+                            <i class="fas fa-wind"></i>
+                        </button>
+                        <button id="toggle-satellite" class="map-control-btn" title="Toggle Satellite View">
+                            <i class="fas fa-satellite"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="control-group">
+                        <button id="zoom-to-delhi" class="map-control-btn" title="Zoom to Delhi">
+                            <i class="fas fa-home"></i>
+                        </button>
+                        <button id="fullscreen-map" class="map-control-btn" title="Fullscreen">
+                            <i class="fas fa-expand"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Map Legend -->
+                <div class="map-legend" id="map-legend">
+                    <h4 data-i18n="aqi_index">Air Quality Index</h4>
+                    <div class="legend-items">
+                        <div class="legend-item">
+                            <span class="legend-color aqi-good"></span>
+                            <span>Good (0-50)</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-color aqi-moderate"></span>
+                            <span>Moderate (51-100)</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-color aqi-unhealthy-sensitive"></span>
+                            <span>Unhealthy for Sensitive (101-150)</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-color aqi-unhealthy"></span>
+                            <span>Unhealthy (151-200)</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-color aqi-very-unhealthy"></span>
+                            <span>Very Unhealthy (201-300)</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-color aqi-hazardous"></span>
+                            <span>Hazardous (301+)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Detail Panel (slides in from right) -->
+        <div id="detail-panel" class="detail-panel">
+            <div class="detail-header">
+                <h3 id="detail-title" data-i18n="location_details">Location Details</h3>
+                <button id="close-detail" class="close-btn">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <div class="detail-content" id="detail-content">
+                <!-- Content will be populated dynamically -->
+            </div>
+        </div>
+
+        <!-- Modals -->
+        
+        <!-- Report Issue Modal -->
+        <div id="report-modal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fas fa-camera"></i> Report Environmental Issue</h3>
+                    <button class="close-btn" onclick="closeModal('report-modal')">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                
+                <form id="report-form" class="modal-body">
+                    <div class="form-group">
+                        <label for="report-type">Issue Type</label>
+                        <select id="report-type" required>
+                            <option value="">Select issue type</option>
+                            <option value="air_pollution">Air Pollution</option>
+                            <option value="water_contamination">Water Contamination</option>
+                            <option value="noise_pollution">Noise Pollution</option>
+                            <option value="waste_dumping">Illegal Waste Dumping</option>
+                            <option value="industrial_emission">Industrial Emission</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="report-severity">Severity Level</label>
+                        <select id="report-severity" required>
+                            <option value="">Select severity</option>
+                            <option value="Low">Low</option>
+                            <option value="Medium">Medium</option>
+                            <option value="High">High</option>
+                            <option value="Critical">Critical</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="report-description">Description</label>
+                        <textarea id="report-description" rows="4" placeholder="Describe the environmental issue in detail..." required></textarea>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="report-location">Location</label>
+                        <input type="text" id="report-location" readonly>
+                        <small>Click on the map to set location</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="report-image">Photo Evidence (Optional)</label>
+                        <div class="image-upload">
+                            <input type="file" id="report-image" accept="image/*">
+                            <div class="upload-area" onclick="document.getElementById('report-image').click()">
+                                <i class="fas fa-camera"></i>
+                                <p>Click to take photo or upload image</p>
+                            </div>
+                            <div id="image-preview" class="image-preview" style="display: none;"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="report-contact">Contact Info (Optional)</label>
+                        <input type="text" id="report-contact" placeholder="Email or phone number for follow-up">
+                    </div>
+                    
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('report-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-paper-plane"></i>
+                            Submit Report
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Green Impact Simulator Modal -->
+        <div id="green-impact-modal" class="modal">
+            <div class="modal-content large">
+                <div class="modal-header">
+                    <h3><i class="fas fa-seedling"></i> Green Impact Simulator</h3>
+                    <button class="close-btn" onclick="closeModal('green-impact-modal')">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                
+                <div class="modal-body">
+                    <div class="simulator-controls">
+                        <div class="form-group">
+                            <label for="intervention-type">Green Intervention</label>
+                            <select id="intervention-type">
+                                <option value="tree_planting">Tree Planting</option>
+                                <option value="traffic_reduction">Traffic Reduction</option>
+                                <option value="green_roof">Green Roofs</option>
+                                <option value="urban_forest">Urban Forest</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="intervention-scale">Scale (1-100)</label>
+                            <input type="range" id="intervention-scale" min="1" max="100" value="50">
+                            <span id="scale-value">50</span>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="simulation-duration">Duration (days)</label>
+                            <select id="simulation-duration">
+                                <option value="30">1 Month</option>
+                                <option value="90">3 Months</option>
+                                <option value="180">6 Months</option>
+                                <option value="365">1 Year</option>
+                            </select>
+                        </div>
+                        
+                        <button id="run-simulation" class="btn btn-primary">
+                            <i class="fas fa-play"></i>
+                            Run Simulation
+                        </button>
+                    </div>
+                    
+                    <div id="simulation-results" class="simulation-results" style="display: none;">
+                        <div class="results-summary">
+                            <div class="result-card">
+                                <h4>AQI Improvement</h4>
+                                <div class="result-value" id="aqi-improvement">--</div>
+                            </div>
+                            <div class="result-card">
+                                <h4>CO₂ Reduction</h4>
+                                <div class="result-value" id="co2-reduction">-- kg</div>
+                            </div>
+                        </div>
+                        
+                        <div id="simulation-chart" class="chart-container"></div>
+                        
+                        <div class="recommendations" id="simulation-recommendations">
+                            <!-- Recommendations will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Admin Panel Modal -->
+        <div id="admin-modal" class="modal">
+            <div class="modal-content large">
+                <div class="modal-header">
+                    <h3><i class="fas fa-cog"></i> Admin Dashboard</h3>
+                    <button class="close-btn" onclick="closeModal('admin-modal')">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                
+                <div class="modal-body">
+                    <div class="admin-tabs">
+                        <button class="tab-btn active" data-tab="overview">Overview</button>
+                        <button class="tab-btn" data-tab="reports">Reports</button>
+                        <button class="tab-btn" data-tab="alerts">Alerts</button>
+                        <button class="tab-btn" data-tab="analytics">Analytics</button>
+                    </div>
+                    
+                    <div class="tab-content">
+                        <div id="overview-tab" class="tab-pane active">
+                            <div class="stats-grid" id="admin-stats">
+                                <!-- Stats will be populated here -->
+                            </div>
+                        </div>
+                        
+                        <div id="reports-tab" class="tab-pane">
+                            <div class="reports-table" id="admin-reports">
+                                <!-- Reports table will be populated here -->
+                            </div>
+                        </div>
+                        
+                        <div id="alerts-tab" class="tab-pane">
+                            <div class="alerts-management" id="admin-alerts">
+                                <!-- Alerts management will be populated here -->
+                            </div>
+                        </div>
+                        
+                        <div id="analytics-tab" class="tab-pane">
+                            <div class="analytics-charts" id="admin-analytics">
+                                <!-- Analytics charts will be populated here -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Forecast Modal -->
+        <div id="forecast-modal" class="modal">
+            <div class="modal-content large">
+                <div class="modal-header">
+                    <h3><i class="fas fa-chart-line"></i> Air Quality Forecast</h3>
+                    <button class="close-btn" onclick="closeModal('forecast-modal')">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                
+                <div class="modal-body">
+                    <div class="forecast-controls">
+                        <div class="form-group">
+                            <label for="forecast-parameter">Parameter</label>
+                            <select id="forecast-parameter">
+                                <option value="aqi">Air Quality Index</option>
+                                <option value="pm25">PM2.5</option>
+                                <option value="pm10">PM10</option>
+                                <option value="no2">NO₂</option>
+                                <option value="o3">O₃</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="forecast-hours">Forecast Period</label>
+                            <select id="forecast-hours">
+                                <option value="24">24 Hours</option>
+                                <option value="48">48 Hours</option>
+                                <option value="72">72 Hours</option>
+                                <option value="168">1 Week</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div id="forecast-chart" class="chart-container"></div>
+                    
+                    <div class="forecast-summary" id="forecast-summary">
+                        <!-- Forecast summary will be populated here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Modal -->
+        <div id="charts-modal" class="modal">
+            <div class="modal-content large">
+                <div class="modal-header">
+                    <h3><i class="fas fa-chart-pie"></i> Area Charts</h3>
+                    <button class="close-btn" onclick="UI.closeModal()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="area-aqi-chart" class="chart-container"></div>
+                    <div id="area-pollutant-chart" class="chart-container"></div>
+                    <div id="area-weather-chart" class="chart-container"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/static/js/config.js"></script>
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/map.js"></script>
+    <script src="/static/js/ui.js"></script>
+    <script src="/static/js/charts.js"></script>
+    <script src="/static/js/main.js"></script>
+</body>
+</html>

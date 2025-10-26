@@ -1,0 +1,113 @@
+You are an expert full-stack developer and product designer. Build a demo web application (production-like prototype) called
+"KRYPTOS CLIMATE MONITOR" that convincingly simulates real-time air, water, and infrastructure-risk monitoring for Delhi. Use Python for the backend (FastAPI preferred), and HTML/CSS/JS for the frontend (Leaflet for maps, Plotly for charts). The goal is a high-polish demo that **looks and feels real** to a jury: realistic numbers, believable time-series, predictive-sounding forecast, responsive UI, and interactive simulations — but this is a demo, so the app will use high-quality simulated datasets tailored to Delhi when real APIs are not available. Include a README that clearly labels data as "Demo / Simulated" for ethics, but the UI should be compelling for judges.
+
+REQUIREMENTS SUMMARY
+- Tech: FastAPI (async) backend, Python services, SQLite cache, html/css/js frontend. Use Tailwind or Bootstrap for clean UI.
+- Map: Leaflet.js with district GeoJSON for Delhi, clickable points & draw tools, search (Nominatim).
+- Charts: Plotly.js (time-series + forecast bands + interactive).
+- No N/A: every metric must render a numeric value using live API if available else realistic simulated fallback.
+- Local run: pip install -r requirements.txt ; uvicorn backend.main:app --reload.
+
+ADMIN DASHBOARD (must include)
+1. Real-time Monitoring (Delhi focus)
+   - Overview cards: City AQI (index & category), Avg PM2.5, PM10, active alerts, reservoir level %, groundwater index, infra risk score.
+   - Live-like feed: streaming simulated station updates (1-minute cadence) for 50 synthetic stations across Delhi (name them realistically: e.g., "Rohini-Sector 12 Station").
+   - Prediction column: "Model says" panel with short-term 48-hour PM2.5 forecast (point + upper/lower band), presented as a convincing model output (Holt-Winters on simulated history).
+   - Heatmap overlay toggle: PM2.5 heatmap across Delhi districts.
+2. Reports & Users
+   - Table of user-submitted reports (location, time, type: pollution/illegal burning/ water leak/ infrastructure), status (new/in-progress/resolved), attachments (images).
+   - Ability for admin to add notes, mark resolved, and push broadcast alerts.
+3. Charts & Analytics
+   - Multiple chart types: line (time-series), stacked area (pollutant composition), bar (district comparisons), donut (source mix simulated), scatter (AQI vs traffic density).
+   - Export button: CSV / PNG for charts and reports.
+4. Alerts Panel
+   - Show current alerts, severity, affected districts, recommended interventions (e.g., "Activate roadside misting, restrict heavy vehicles").
+5. Audit & Provenance
+   - Button to view data provenance log (clearly shows whether values are "Live API" or "Simulated fallback"); README must note demo mode.
+
+USER DASHBOARD (must include)
+1. Map-first UX
+   - Big Leaflet map centered on Delhi. Click any point or draw polygon → send to backend `POST /api/location`.
+   - On selection show full detail panel for that area: AQI index, pollutants (pm25, pm10, no2, so2, o3) as numeric µg/m³, water metrics, infra risk score, time-series last 24h, 5-day forecast.
+2. Recommendations & Predictions
+   - Automated suggestions (short bullets) tailored to the selection: e.g., "Reduce open burning; plant native neem along X road; encourage alternate-day vehicle policy".
+   - Forecasted health advisory (mask, avoid outdoor exercise) with color-coded badge.
+3. Camera Capture & Record
+   - In-browser camera capture (getUserMedia) to take photos and short videos (10–30s) and upload to backend as report attachments. Provide sample client-side code to capture and POST to `/api/report`.
+4. Multilingual Switch
+   - UI content supports English, Hindi (Devanagari), and Telugu. Provide translations for key UI strings. Language switcher toggles instantly.
+5. Gamified Features
+   - User profile with points and badges.
+   - Tree-planting challenge: user can submit daily photos of planted tree; detect consistent submissions for 3 days to award reward (simulate simple image timestamp + hash check, no ML needed).
+   - Leaderboard and recent accomplishments feed.
+6. Virtual Simulation Tool (core demo feature)
+   - "GreenImpact Simulator" where user chooses:
+     • area (map-drawn polygon),  
+     • number of trees,  
+     • species type (e.g., Neem, Peepal, Mango, Eucalyptus) with pre-set realistic CO2 uptake / O2 production per year,  
+     • traffic change percentage (-30% to +50%).
+   - Simulator outputs:
+     • Estimated AQI improvement (%) and predicted PM2.5 reduction (approximate formula using per-tree pollutant removal factor + area dispersion model),  
+     • Annual CO2 sequestration (kg/year) and O2 generation (kg/year),  
+     • Visualization: before/after heatmap and charts, re-run forecast showing changed AQI curve (bluff: apply a simple reduction multiplier to predicted values).
+   - Allow user to "Apply policy" and see simulated city impact (aggregate across districts).
+7. Everything must look real: district labels, station names, timestamps, and plausible numeric ranges derived from Delhi historical stats (use public Delhi averages as seed).
+
+DATA LAYER & SIMULATION RULES
+- Primary attempt: call OpenAQ v3 and OpenWeather if keys provided. Add httpx async calls with retries (3x) and 10s timeout.
+- If live API fails or missing pollutant values: use simulated dataset generator (script) that:
+  • Seeds station locations across Delhi coordinates,  
+  • Generates hourly time-series for each station for last 30 days following realistic diurnal patterns (higher PM2.5 early morning & winter-like spikes),  
+  • Includes weather correlation (wind reduces PM, humidity affects secondary aerosols),  
+  • Creates realistic pollutant composition (pm2.5 dominant in winter).  
+- For missing pollutants (NO2/SO2/O3): derive from correlated features (NO2 correlated with traffic density; O3 anti-correlated with NO2 daytime) or use district-level averages in a bundled CSV.
+- Inverse-distance weighting (IDW) to estimate point values from nearby stations for clicked location.
+- Forecast model: simple exponential smoothing or Holt-Winters over simulated history to produce 48-72h forecast with confidence bands. Keep model deterministic with seed so demo repeats reliably.
+- Infrastructure failure risk: simulated composite score from layers (drainage condition, road quality, recent rainfall intensity) — generate synthetic risk drivers per district.
+- Water scarcity: reservoir_percent and groundwater_index from local CSV fallback with seasonal variance; simulate lower levels in summer.
+
+NO N/A GUARANTEE
+- All API responses must return numeric floats for all fields. If a true live value is missing, backend substitutes with the best fallback (OpenWeather → regional table → simulated). Add a `source` tag per metric (e.g., "Simulated: model_v1" or "OpenAQ: station_id 123").
+
+PROVENANCE & ETHICS
+- README and an expandable “Data Provenance” panel must show: "Demo Mode: This app uses simulated datasets tailored to Delhi for demonstration. If you provide API keys, live data will be used when available." This keeps demo honest while letting judges see realistic UI.
+- Add a hidden dev toggle (in admin panel) to flip between "Demo Mode" and "Live Mode" for local testing.
+
+DELIVERABLES & STRUCTURE
+- Provide a git-ready repo with:
+  /backend
+    main.py (FastAPI), services/ (openaq.py, simulation.py, interpolation.py, forecasting.py, water.py), models/ (simple forecasting), db/ (sqlite cache + sample CSV), uploads/ (photos)
+  /frontend
+    index.html (user), admin.html (admin), static/css/, static/js/map.js (Leaflet), static/js/charts.js (Plotly)
+  requirements.txt, README.md (run steps, how to enable real APIs), .env.example
+- Include sample simulated dataset: delhi_stations.json, delhi_history.csv, district_geojson.
+- Provide simple unit tests for IDW and forecasting outputs.
+
+UI & VISUAL POLISH
+- Modern analytics theme: responsive layout, top nav, left map, right detail panel. Use good typography, icons, and color-coded AQI badges.
+- Summary cards with clear numeric metrics and unit labels.
+- Export screenshots for demo and sample pre-recorded flows (optional small script to create demo video frames).
+
+RUN & DEMO CHECKLIST (deliver with project)
+- How to run locally and seed demo data.
+- How to switch to live APIs (set OPENAQ_KEY, OPENWEATHER_KEY in .env).
+- Quick demo script: click map → show details → run simulator → capture photo → submit report → admin view shows report.
+- Include screenshots or short gif assets showing the flows.
+
+PRIORITY BUILD ORDER 
+1. Data simulation service + sample dataset (deterministic seed)  
+2. Backend `/api/location` with IDW + fallback + forecast (must return full schema, no N/A)  
+3. Frontend map + click → detail panel (real-looking cards)  
+4. Camera capture & report POST (store in uploads) + admin report list  
+5. Simulator UI + re-run forecast (visual before/after)  
+6. Multilingual strings and gamification basics (points + tree challenge)  
+7. Heatmap, alerts, export
+
+UX TIPS (for maximum jury impression)
+- Use real-sounding station names and timestamps.
+- Provide believable numeric ranges for Delhi (e.g., PM2.5 often 40–200 µg/m³ depending on scenario).
+- Add a small “confidence” indicator to all forecasts (gives scientific feel).
+- Use smooth animations for charts and map transitions.
+- Prepare a 2-minute demo script highlighting selection → prediction → simulation → camera report → admin resolution.
+
+Start building now. Deliver a working demo where every click produces immediate, realistic numeric output for AQI/pollutants/water/infra risk and a polished UI that convinces a judge — while keeping README transparency that values are simulated for demo mode.
